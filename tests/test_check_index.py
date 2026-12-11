@@ -208,11 +208,35 @@ def test_parse_version_rejects(raw: str) -> None:
     assert ci.parse_version(raw) is None
 
 
+@pytest.mark.xfail(strict=True, reason="Fixed with the version parser regression")
+def test_parse_version_rejects_integer_conversion_limit() -> None:
+    """A version beyond Python's integer conversion limit is invalid, not a crash."""
+    assert ci.parse_version("1." + "9" * 5000) is None
+
+
+@pytest.mark.parametrize("raw", ["1.0+\u017f", "1.0prev\u0130ew1"])
+@pytest.mark.xfail(strict=True, reason="Fixed with the version parser regression")
+def test_parse_version_uses_ascii_case_matching(raw: str) -> None:
+    """PEP 440 labels and local versions do not accept Unicode case lookalikes."""
+    assert ci.parse_version(raw) is None
+
+
+@pytest.mark.xfail(strict=True, reason="Fixed with the URL parser regression")
+def test_project_url_refuses_unencodable_credentials() -> None:
+    """Credentials that cannot be UTF-8 encoded fail as a redacted query error."""
+    with pytest.raises(ci.QueryError) as caught:
+        _ = ci.project_url("https://u\udcff:p@h.example/", "p")
+    assert "p" not in str(caught.value)
+
+
 @pytest.mark.parametrize(
     ("filename", "project", "version"),
     [
         ("itr-1.1.10-py3-none-any.whl", "itr", "1.1.10"),
         ("ITR-1.1.10-1-py3-none-any.whl", "itr", "1.1.10"),
+        pytest.param(
+            "demo----.whl", "demo", None, marks=pytest.mark.xfail(strict=True)
+        ),
         ("My.Project-2.0.tar.gz", "my-project", "2.0"),
         ("my_project-2.0.ZIP", "my-project", "2.0"),
         ("my-project-2.0-1.tar.gz", "my-project", "2.0-1"),
@@ -220,6 +244,22 @@ def test_parse_version_rejects(raw: str) -> None:
         ("other-1.0-py3-none-any.whl", "itr", None),
         ("my_project-2.0.egg", "my-project", None),
         ("my_project-2.0-py3-any.whl", "my-project", None),
+        pytest.param(
+            "my_project-2.0-py3-none-.whl",
+            "my-project",
+            None,
+            marks=pytest.mark.xfail(
+                strict=True, reason="Fixed with the wheel filename regression"
+            ),
+        ),
+        pytest.param(
+            "my_project-2.0-build-py3-none-any.whl",
+            "my-project",
+            None,
+            marks=pytest.mark.xfail(
+                strict=True, reason="Fixed with the wheel filename regression"
+            ),
+        ),
     ],
 )
 def test_version_from_filename(
