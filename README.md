@@ -103,3 +103,14 @@ installs the versions pinned in `uv.lock` into a local `.venv`:
 uv sync --frozen
 uv run --frozen pytest
 ```
+
+Three Atheris harnesses fuzz version parsing, project pages and index URLs.
+After `uv sync --frozen`, install Atheris without adding it to the project
+dependencies and run a harness, for example:
+
+```bash
+uv pip install --no-config atheris
+uv run --frozen python scripts/fuzz_versions.py
+```
+
+Each harness includes its seeds; the test suite replays them without Atheris.

@@ -25,6 +25,9 @@ from pathlib import Path
 from typing import cast, final
 
 import check_index as ci
+import fuzz_index_url
+import fuzz_project_page
+import fuzz_versions
 import pytest
 import yaml
 
@@ -208,20 +211,130 @@ def test_parse_version_rejects(raw: str) -> None:
     assert ci.parse_version(raw) is None
 
 
-@pytest.mark.xfail(strict=True, reason="Fixed with the version parser regression")
 def test_parse_version_rejects_integer_conversion_limit() -> None:
     """A version beyond Python's integer conversion limit is invalid, not a crash."""
     assert ci.parse_version("1." + "9" * 5000) is None
 
 
 @pytest.mark.parametrize("raw", ["1.0+\u017f", "1.0prev\u0130ew1"])
-@pytest.mark.xfail(strict=True, reason="Fixed with the version parser regression")
 def test_parse_version_uses_ascii_case_matching(raw: str) -> None:
     """PEP 440 labels and local versions do not accept Unicode case lookalikes."""
     assert ci.parse_version(raw) is None
 
 
-@pytest.mark.xfail(strict=True, reason="Fixed with the URL parser regression")
+def test_fuzz_version_seeds_replay_without_atheris() -> None:
+    """Every version seed exercises both version parsing contracts."""
+    for seed in fuzz_versions.VERSION_SEEDS:
+        fuzz_versions.check_input(seed)
+
+
+def test_fuzz_version_oracles_reject_wrong_results() -> None:
+    """Version oracles reject incorrect parser and filename results."""
+    with pytest.raises(AssertionError):
+        fuzz_versions.assert_version_result("1.0", None)
+    with pytest.raises(AssertionError):
+        fuzz_versions.assert_filename_version("demo-1.0.tar.gz", "demo", "2.0")
+    for filename, actual in (
+        ("demo-1.0.tar.gz", "1"),
+        ("demo-1.0.egg", "1.0"),
+        ("demo-1.0.tar.gz", None),
+        ("demo-1.0-py3-none-any.whl", None),
+        ("demo-invalid.tar.gz", None),
+        ("demo-1.0-py3-none-.whl", "1.0"),
+    ):
+        with pytest.raises(AssertionError):
+            fuzz_versions.assert_filename_version(filename, "demo", actual)
+
+
+def test_fuzz_page_seeds_replay_without_atheris() -> None:
+    """Every page seed exercises the JSON, HTML and charset page contracts."""
+    for seed in fuzz_project_page.PAGE_SEEDS:
+        fuzz_project_page.check_input(seed)
+
+
+def test_fuzz_page_oracles_reject_wrong_results() -> None:
+    """Filename and version oracles reject missing and fabricated results."""
+    seed = fuzz_project_page.PAGE_SEEDS[0]
+    with pytest.raises(AssertionError):
+        fuzz_project_page.assert_filename_result(
+            seed[2:],
+            fuzz_project_page.JSON_TYPE,
+            "utf-8",
+            False,
+            [],
+        )
+    with pytest.raises(AssertionError):
+        fuzz_project_page.assert_available_versions(["demo-1.0.tar.gz"], False, [])
+    with pytest.raises(AssertionError):
+        fuzz_project_page.assert_available_versions(
+            [], False, [ci.Version("999", "999", False)]
+        )
+    with pytest.raises(AssertionError):
+        fuzz_project_page.assert_available_versions(
+            ["demo-1.0-1.tar.-none-any.whl"],
+            False,
+            [ci.Version("1.0", "1", False)],
+        )
+
+
+def test_fuzz_url_seeds_replay_without_atheris() -> None:
+    """Every URL seed exercises URL parsing, credentials and redaction."""
+    for seed in fuzz_index_url.URL_SEEDS:
+        fuzz_index_url.check_input(seed)
+
+
+def test_fuzz_url_oracles_reject_wrong_results() -> None:
+    """URL and redaction oracles reject changed origins and false refusals."""
+    with pytest.raises(AssertionError):
+        fuzz_index_url.assert_project_url_result(
+            "https://packages.example/simple",
+            ("http://unrelated.example/fuzz-project/", None),
+        )
+    with pytest.raises(AssertionError):
+        fuzz_index_url.assert_project_url_result(
+            "https:///simple",
+            ("https:///simple/fuzz-project/", None),
+        )
+    with pytest.raises(AssertionError):
+        fuzz_index_url.assert_project_url_result(
+            "https://bad_host/simple",
+            ("https://bad_host/simple/fuzz-project/", None),
+        )
+    with pytest.raises(AssertionError):
+        fuzz_index_url.assert_query_error_result(
+            "https://packages.example/simple",
+            ci.QueryError("invalid URL"),
+        )
+    with pytest.raises(AssertionError):
+        fuzz_index_url.assert_query_error_result(
+            f"https://user:{fuzz_index_url.PLANTED_MARKER}@packages.example/simple",
+            ci.QueryError("PLACE was exposed"),
+        )
+
+
+def test_atheris_discovery_is_limited_to_harnesses() -> None:
+    """Only the committed fuzz harnesses contain the central discovery text."""
+    if not (REPO_ROOT / ".git").exists():
+        pytest.skip("Git metadata is unavailable")
+    proc = subprocess.run(
+        ["git", "ls-files", "-z", "--", "*.py"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        check=True,
+    )
+    needle = "import" + " atheris"
+    matches = {
+        path.decode()
+        for path in proc.stdout.split(b"\0")
+        if path and needle in (REPO_ROOT / path.decode()).read_text()
+    }
+    assert matches == {
+        "scripts/fuzz_index_url.py",
+        "scripts/fuzz_project_page.py",
+        "scripts/fuzz_versions.py",
+    }
+
+
 def test_project_url_refuses_unencodable_credentials() -> None:
     """Credentials that cannot be UTF-8 encoded fail as a redacted query error."""
     with pytest.raises(ci.QueryError) as caught:
