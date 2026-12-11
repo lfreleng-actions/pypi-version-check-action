@@ -31,15 +31,15 @@ URL_SEEDS = (
     b"https://packages.example/simple",
     b"https://[fe80::1%25eth0]/simple",
     b"https://bad_host/simple",
-    b"https://user:planted-secret@packages.example/simple/",
-    b"http://u%40ser:p%40ss@packages.example/repo",
+    b"https://user:PLACEHOLDER@packages.example/simple/",
+    b"http://u%40ser:PLACE%48OLDER@packages.example/repo",
     b"https://u:the index@bad_host/",
     b"file:///tmp/simple",
     b"https://user:FUZZ-PLACEHOLDER@host.example:99999/simple",
-    b"https://u\xff:secret@h.example/",
+    b"https://u\xff:PLACEHOLDER@h.example/",
     b"https://packages.example/\xff",
-    b"https://user:secret@host\xef\xbc\x9aexample/simple",
-    b"https://u\x00HIGH-SURROGATE\x00:secret@h.example/",
+    b"https://user:PLACEHOLDER@host\xef\xbc\x9aexample/simple",
+    b"https://u\x00HIGH-SURROGATE\x00:PLACEHOLDER@h.example/",
 )
 
 
