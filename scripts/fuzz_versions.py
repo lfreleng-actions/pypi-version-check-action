@@ -29,8 +29,14 @@ VERSION_SEEDS = (
     b"1.0+\xc5\xbf",
     b"1.0prev\xc4\xb0ew1",
     b"\xff",
+    b"\xc2\xa01.0",
+    b"1.0\xc2\xa0",
     b"demo-1.0.tar.gz",
     b"demo-1.0-py3-none-any.whl",
+    b"demo----.whl",
+    b"demo-invalid.tar.gz",
+    b"demo-1.0-py3-none-.whl",
+    b"demo-1.0-build-py3-none-any.whl",
     b"other-1.0.tar.gz",
     b"demo-1.0.egg",
 )
@@ -117,13 +123,35 @@ def assert_filename_version(filename: str, project: str, actual: object) -> None
         )
         if suffix is not None:
             stem = filename[: -len(suffix)]
+            normalized_length = 0
+            matches_project = True
+            previous_separator = False
             for index, character in enumerate(stem):
                 if (
                     character == "-"
-                    and re.sub(r"[-_.]+", "-", stem[:index]).lower() == project
+                    and matches_project
+                    and normalized_length == len(project)
                 ):
                     expected = stem[index + 1 :] or None
                     break
+                if character in "-_.":
+                    if not previous_separator:
+                        matches_project = (
+                            matches_project
+                            and normalized_length < len(project)
+                            and project[normalized_length] == "-"
+                        )
+                        normalized_length += 1
+                    previous_separator = True
+                    continue
+                for normalized_character in character.lower():
+                    matches_project = (
+                        matches_project
+                        and normalized_length < len(project)
+                        and project[normalized_length] == normalized_character
+                    )
+                    normalized_length += 1
+                previous_separator = False
     if type(actual) is not str and actual is not None:
         raise AssertionError("a filename version must be a string or None")
     if actual != expected:

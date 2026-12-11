@@ -72,6 +72,10 @@ PAGE_SEEDS = (
         b'{"filename":"demo-1.11.zip"},'
         b'{"filename":"demo-1.12.TAR.BZ2"}]}'
     ),
+    (
+        b'\x00\x00{"meta":{"api-version":"1.1"},"files":['
+        b'{"filename":"demo-1.0-1.tar.-none-any.whl"}]}'
+    ),
 )
 
 

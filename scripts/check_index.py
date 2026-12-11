@@ -46,16 +46,24 @@ HOST_RE = re.compile(r"^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*\.?|[0-9a-f:.]*:[0-9a-f:.]
 # PEP 440, Appendix B: the canonical public version regex.
 VERSION_RE = re.compile(
     r"""
-    ^\s*v?
+    ^\s*[vV]?
     (?:(?P<epoch>[0-9]+)!)?
     (?P<release>[0-9]+(?:\.[0-9]+)*)
-    (?P<pre>[-_.]?(?P<pre_l>a|b|c|rc|alpha|beta|pre|preview)[-_.]?(?P<pre_n>[0-9]+)?)?
-    (?P<post>(?:-(?P<post_n1>[0-9]+))|(?:[-_.]?(?P<post_l>post|rev|r)[-_.]?(?P<post_n2>[0-9]+)?))?
-    (?P<dev>[-_.]?(?P<dev_l>dev)[-_.]?(?P<dev_n>[0-9]+)?)?
-    (?:\+(?P<local>[a-z0-9]+(?:[-_.][a-z0-9]+)*))?
+    (?P<pre>
+        [-_.]?
+        (?P<pre_l>(?ai:a|b|c|rc|alpha|beta|pre|preview))
+        [-_.]?
+        (?P<pre_n>[0-9]+)?
+    )?
+    (?P<post>
+        (?:-(?P<post_n1>[0-9]+))
+        |(?:[-_.]?(?P<post_l>(?ai:post|rev|r))[-_.]?(?P<post_n2>[0-9]+)?)
+    )?
+    (?P<dev>[-_.]?(?P<dev_l>(?ai:dev))[-_.]?(?P<dev_n>[0-9]+)?)?
+    (?:\+(?P<local>(?ai:[a-z0-9]+(?:[-_.][a-z0-9]+)*)))?
     \s*$
     """,
-    re.VERBOSE | re.IGNORECASE | re.ASCII,
+    re.VERBOSE,
 )
 
 PRE_SPELLINGS = {"alpha": "a", "beta": "b", "c": "rc", "pre": "rc", "preview": "rc"}
@@ -142,9 +150,23 @@ def version_from_filename(filename: str, project: str) -> str | None:
     """
     if filename.endswith(".whl"):
         parts = filename[: -len(".whl")].split("-")
-        if len(parts) in (5, 6) and normalise_name(parts[0]) == project:
-            return parts[1]
-        return None
+        if (
+            len(parts) not in (5, 6)
+            or not all(parts)
+            or "__" in parts[0]
+            or re.fullmatch(r"[\w.]+", parts[0]) is None
+            or normalise_name(parts[0]) != project
+        ):
+            return None
+        if len(parts) == 6 and re.match(r"[0-9]+", parts[2]) is None:
+            return None
+        python_tag, abi_tag, platform_tag = parts[-3:]
+        tags = (python_tag, abi_tag, platform_tag)
+        if not all(all(tag.split(".")) for tag in tags):
+            return None
+        if not all(component.isidentifier() for component in python_tag.split(".")):
+            return None
+        return parts[1]
     lowered = filename.lower()
     suffix = next((s for s in SDIST_SUFFIXES if lowered.endswith(s)), None)
     if suffix is None:

@@ -226,7 +226,6 @@ def test_parse_version_uses_ascii_case_matching(raw: str) -> None:
     ("raw", "text", "key"),
     [("\u00a01.0", "1.0", "1"), ("1.0\u00a0", "1.0", "1")],
 )
-@pytest.mark.xfail(strict=True, reason="Fixed with the scoped version regex")
 def test_parse_version_preserves_unicode_outer_whitespace(
     raw: str, text: str, key: str
 ) -> None:
@@ -359,9 +358,7 @@ def test_project_url_refuses_unencodable_credentials() -> None:
     [
         ("itr-1.1.10-py3-none-any.whl", "itr", "1.1.10"),
         ("ITR-1.1.10-1-py3-none-any.whl", "itr", "1.1.10"),
-        pytest.param(
-            "demo----.whl", "demo", None, marks=pytest.mark.xfail(strict=True)
-        ),
+        ("demo----.whl", "demo", None),
         ("My.Project-2.0.tar.gz", "my-project", "2.0"),
         ("my_project-2.0.ZIP", "my-project", "2.0"),
         ("my-project-2.0-1.tar.gz", "my-project", "2.0-1"),
@@ -369,22 +366,9 @@ def test_project_url_refuses_unencodable_credentials() -> None:
         ("other-1.0-py3-none-any.whl", "itr", None),
         ("my_project-2.0.egg", "my-project", None),
         ("my_project-2.0-py3-any.whl", "my-project", None),
-        pytest.param(
-            "my_project-2.0-py3-none-.whl",
-            "my-project",
-            None,
-            marks=pytest.mark.xfail(
-                strict=True, reason="Fixed with the wheel filename regression"
-            ),
-        ),
-        pytest.param(
-            "my_project-2.0-build-py3-none-any.whl",
-            "my-project",
-            None,
-            marks=pytest.mark.xfail(
-                strict=True, reason="Fixed with the wheel filename regression"
-            ),
-        ),
+        ("my_project-2.0-py3-none-.whl", "my-project", None),
+        ("my_project-2.0-build-py3-none-any.whl", "my-project", None),
+        ("demo-invalid.tar.gz", "demo", "invalid"),
     ],
 )
 def test_version_from_filename(
