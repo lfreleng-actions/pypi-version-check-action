@@ -46,16 +46,24 @@ HOST_RE = re.compile(r"^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*\.?|[0-9a-f:.]*:[0-9a-f:.]
 # PEP 440, Appendix B: the canonical public version regex.
 VERSION_RE = re.compile(
     r"""
-    ^\s*v?
+    ^\s*[vV]?
     (?:(?P<epoch>[0-9]+)!)?
     (?P<release>[0-9]+(?:\.[0-9]+)*)
-    (?P<pre>[-_.]?(?P<pre_l>a|b|c|rc|alpha|beta|pre|preview)[-_.]?(?P<pre_n>[0-9]+)?)?
-    (?P<post>(?:-(?P<post_n1>[0-9]+))|(?:[-_.]?(?P<post_l>post|rev|r)[-_.]?(?P<post_n2>[0-9]+)?))?
-    (?P<dev>[-_.]?(?P<dev_l>dev)[-_.]?(?P<dev_n>[0-9]+)?)?
-    (?:\+(?P<local>[a-z0-9]+(?:[-_.][a-z0-9]+)*))?
+    (?P<pre>
+        [-_.]?
+        (?P<pre_l>(?ai:a|b|c|rc|alpha|beta|pre|preview))
+        [-_.]?
+        (?P<pre_n>[0-9]+)?
+    )?
+    (?P<post>
+        (?:-(?P<post_n1>[0-9]+))
+        |(?:[-_.]?(?P<post_l>(?ai:post|rev|r))[-_.]?(?P<post_n2>[0-9]+)?)
+    )?
+    (?P<dev>[-_.]?(?P<dev_l>(?ai:dev))[-_.]?(?P<dev_n>[0-9]+)?)?
+    (?:\+(?P<local>(?ai:[a-z0-9]+(?:[-_.][a-z0-9]+)*)))?
     \s*$
     """,
-    re.VERBOSE | re.IGNORECASE,
+    re.VERBOSE,
 )
 
 PRE_SPELLINGS = {"alpha": "a", "beta": "b", "c": "rc", "pre": "rc", "preview": "rc"}
@@ -104,19 +112,24 @@ def parse_version(raw: str) -> Version | None:
     found = VERSION_RE.match(raw)
     if not found:
         return None
-    release = [int(part) for part in found["release"].split(".")]
-    suffix = ""
-    if found["pre"]:
-        label = found["pre_l"].lower()
-        suffix += f"{PRE_SPELLINGS.get(label, label)}{int(found['pre_n'] or 0)}"
-    if found["post"]:
-        suffix += f".post{int(found['post_n1'] or found['post_n2'] or 0)}"
-    if found["dev"]:
-        suffix += f".dev{int(found['dev_n'] or 0)}"
-    if found["local"]:
-        segments = re.split(r"[-_.]", found["local"].lower())
-        suffix += "+" + ".".join(str(int(s)) if s.isdigit() else s for s in segments)
-    epoch = int(found["epoch"] or 0)
+    try:
+        release = [int(part) for part in found["release"].split(".")]
+        suffix = ""
+        if found["pre"]:
+            label = found["pre_l"].lower()
+            suffix += f"{PRE_SPELLINGS.get(label, label)}{int(found['pre_n'] or 0)}"
+        if found["post"]:
+            suffix += f".post{int(found['post_n1'] or found['post_n2'] or 0)}"
+        if found["dev"]:
+            suffix += f".dev{int(found['dev_n'] or 0)}"
+        if found["local"]:
+            segments = re.split(r"[-_.]", found["local"].lower())
+            suffix += "+" + ".".join(
+                str(int(s)) if s.isdigit() else s for s in segments
+            )
+        epoch = int(found["epoch"] or 0)
+    except ValueError:
+        return None
     prefix = f"{epoch}!" if epoch else ""
     significant = len(release)
     while significant > 1 and release[significant - 1] == 0:
@@ -137,9 +150,23 @@ def version_from_filename(filename: str, project: str) -> str | None:
     """
     if filename.endswith(".whl"):
         parts = filename[: -len(".whl")].split("-")
-        if len(parts) in (5, 6) and normalise_name(parts[0]) == project:
-            return parts[1]
-        return None
+        if (
+            len(parts) not in (5, 6)
+            or not all(parts)
+            or "__" in parts[0]
+            or re.fullmatch(r"[\w.]+", parts[0]) is None
+            or normalise_name(parts[0]) != project
+        ):
+            return None
+        if len(parts) == 6 and re.match(r"[0-9]+", parts[2]) is None:
+            return None
+        python_tag, abi_tag, platform_tag = parts[-3:]
+        tags = (python_tag, abi_tag, platform_tag)
+        if not all(all(tag.split(".")) for tag in tags):
+            return None
+        if not all(component.isidentifier() for component in python_tag.split(".")):
+            return None
+        return parts[1]
     lowered = filename.lower()
     suffix = next((s for s in SDIST_SUFFIXES if lowered.endswith(s)), None)
     if suffix is None:
@@ -263,14 +290,18 @@ def project_url(index_url: str, project: str) -> tuple[str, str | None]:
     if parts.scheme not in ("http", "https") or not HOST_RE.match(host):
         raise QueryError("the index URL must be an http or https URL with a host")
     credentials = None
-    if username is not None:
-        user = urllib.parse.unquote(username)
-        secret = urllib.parse.unquote(password or "")
-        credentials = base64.b64encode(f"{user}:{secret}".encode()).decode()
     netloc = f"[{host}]" if ":" in host else host
     if port is not None:
         netloc += f":{port}"
-    path = urllib.parse.quote(parts.path.rstrip("/"), safe="/%~") + f"/{project}/"
+    try:
+        if username is not None:
+            user = urllib.parse.unquote(username)
+            secret = urllib.parse.unquote(password or "")
+            credentials = base64.b64encode(f"{user}:{secret}".encode()).decode()
+        path = urllib.parse.quote(parts.path.rstrip("/"), safe="/%~")
+    except UnicodeError:
+        raise QueryError("the index URL contains text that cannot be encoded") from None
+    path += f"/{project}/"
     return urllib.parse.urlunsplit((parts.scheme, netloc, path, "", "")), credentials
 
 
