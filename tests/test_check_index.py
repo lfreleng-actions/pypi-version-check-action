@@ -222,6 +222,18 @@ def test_parse_version_uses_ascii_case_matching(raw: str) -> None:
     assert ci.parse_version(raw) is None
 
 
+@pytest.mark.parametrize(
+    ("raw", "text", "key"),
+    [("\u00a01.0", "1.0", "1"), ("1.0\u00a0", "1.0", "1")],
+)
+@pytest.mark.xfail(strict=True, reason="Fixed with the scoped version regex")
+def test_parse_version_preserves_unicode_outer_whitespace(
+    raw: str, text: str, key: str
+) -> None:
+    """PEP 440 parsing preserves packaging's accepted outer whitespace."""
+    assert ci.parse_version(raw) == ci.Version(text=text, key=key, is_prerelease=False)
+
+
 def test_fuzz_version_seeds_replay_without_atheris() -> None:
     """Every version seed exercises both version parsing contracts."""
     for seed in fuzz_versions.VERSION_SEEDS:
