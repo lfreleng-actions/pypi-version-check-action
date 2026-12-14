@@ -32,6 +32,7 @@ testpaths = ["tests"]
 pythonpath = ["scripts"]
 
 [tool.basedpyright]
+typeCheckingMode = "recommended"
 extraPaths = ["scripts"]
 
 [tool.mypy]
